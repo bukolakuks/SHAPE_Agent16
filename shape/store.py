@@ -5,7 +5,7 @@ Tables: learners, attempts, lessons_done, contributions, policy_state.
 """
 import json
 import sqlite3
-from datetime import date
+from datetime import date, datetime, timezone
 
 DB_PATH = "shape.db"
 
@@ -135,10 +135,10 @@ ASSESSMENT = [
 ]
 
 TEAM = [
-    {"first": "Michael Rivas", "full_name": "Michael Rivas", "role": "Integration and Project Coordination"},
-    {"first": "Cherluk", "full_name": "", "role": "Learning Design and Instructional Experience"},
-    {"first": "Olu", "full_name": "", "role": "Agent Behavior and Interaction Engineering"},
-    {"first": "Taki", "full_name": "", "role": "Evaluation, Testing, and Learning Analytics"},
+    {"first": "Michael Rivas",    "full_name": "Michael Rivas",        "role": "Integration and Project Coordination"},
+    {"first": "Cherluk Sumdin",   "full_name": "Cherluk Sumdin",       "role": "Learning Design and Instructional Experience"},
+    {"first": "Olubukola Kukoyi", "full_name": "Olubukola Kukoyi",     "role": "Agent Behavior and Interaction Engineering"},
+    {"first": "Taki Eddine Boubekri", "full_name": "Taki Eddine Boubekri", "role": "Evaluation, Testing, and Learning Analytics"},
 ]
 MEMBER_NAMES = [m["first"] for m in TEAM]
 
@@ -278,3 +278,174 @@ def load_policy(db_path, defaults):
 
 def to_json(obj):
     return json.dumps(obj, indent=2)
+
+# ---------------------------------------------------------------------------
+# Episodic memory tables — added to init_db below
+# ---------------------------------------------------------------------------
+
+_EPISODES_DDL = """
+CREATE TABLE IF NOT EXISTS episodes (
+    episode_id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id      TEXT    NOT NULL,
+    learner_id      TEXT    NOT NULL,
+    turn_number     INTEGER NOT NULL,
+    episode_type    TEXT    NOT NULL,
+    subject         TEXT    NOT NULL,
+    content         TEXT    NOT NULL,
+    salience        REAL    NOT NULL DEFAULT 0.5,
+    confidence      TEXT    NOT NULL DEFAULT 'medium',
+    contradiction_of INTEGER,
+    superseded      INTEGER NOT NULL DEFAULT 0,
+    replayed        INTEGER NOT NULL DEFAULT 0,
+    timestamp       TEXT    NOT NULL
+);
+CREATE TABLE IF NOT EXISTS distilled_memory (
+    memory_id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    learner_id      TEXT    NOT NULL,
+    subject         TEXT    NOT NULL,
+    content         TEXT    NOT NULL,
+    source_ids      TEXT    NOT NULL DEFAULT '[]',
+    confidence      TEXT    NOT NULL DEFAULT 'high',
+    consolidated_at TEXT    NOT NULL,
+    updated_at      TEXT    NOT NULL,
+    UNIQUE(learner_id, subject)
+);
+"""
+
+_TYPE_SALIENCE = {
+    "correction": 1.0, "fact": 0.7, "preference": 0.8,
+    "skill": 0.75,     "distractor": 0.1,
+}
+_REPLAY_THRESHOLD = 0.4
+_PRUNE_CEILING    = 0.2
+
+
+def _ensure_memory_tables(db_path):
+    con = sqlite3.connect(db_path)
+    con.executescript(_EPISODES_DDL)
+    con.close()
+
+
+def log_episode(session_id, learner_id, turn_number, episode_type,
+                subject, content, salience=None, confidence="medium",
+                db_path=DB_PATH):
+    """Persist one conversational turn as an episode. Returns episode_id."""
+    _ensure_memory_tables(db_path)
+    sal = (max(0.0, min(1.0, salience)) if salience is not None
+           else _TYPE_SALIENCE.get(episode_type, 0.5))
+    now = datetime.now(timezone.utc).isoformat()
+    con = sqlite3.connect(db_path)
+    con.row_factory = sqlite3.Row
+    contradiction_of = None
+
+    if episode_type == "correction":
+        prior = con.execute(
+            "SELECT episode_id FROM episodes "
+            "WHERE learner_id=? AND subject=? AND superseded=0 "
+            "ORDER BY episode_id DESC LIMIT 1",
+            (learner_id, subject),
+        ).fetchone()
+        if prior:
+            contradiction_of = prior["episode_id"]
+            con.execute(
+                "UPDATE episodes SET superseded=1 WHERE learner_id=? AND subject=?",
+                (learner_id, subject),
+            )
+
+    cur = con.execute(
+        """INSERT INTO episodes
+           (session_id, learner_id, turn_number, episode_type,
+            subject, content, salience, confidence,
+            contradiction_of, superseded, replayed, timestamp)
+           VALUES (?,?,?,?,?,?,?,?,?,0,0,?)""",
+        (session_id, learner_id, turn_number, episode_type,
+         subject, content, sal, confidence, contradiction_of, now),
+    )
+    episode_id = cur.lastrowid
+    con.commit()
+    con.close()
+    return episode_id
+
+
+def get_active_episodes(learner_id, min_salience=0.0, db_path=DB_PATH):
+    """Non-superseded episodes for a learner, ordered by salience desc."""
+    _ensure_memory_tables(db_path)
+    con = sqlite3.connect(db_path)
+    con.row_factory = sqlite3.Row
+    rows = con.execute(
+        "SELECT * FROM episodes "
+        "WHERE learner_id=? AND superseded=0 AND salience>=? "
+        "ORDER BY salience DESC, timestamp DESC",
+        (learner_id, min_salience),
+    ).fetchall()
+    con.close()
+    return [dict(r) for r in rows]
+
+
+def get_distilled_memory(learner_id, db_path=DB_PATH):
+    """Consolidated memory entries for a learner, newest first."""
+    _ensure_memory_tables(db_path)
+    con = sqlite3.connect(db_path)
+    con.row_factory = sqlite3.Row
+    rows = con.execute(
+        "SELECT * FROM distilled_memory WHERE learner_id=? ORDER BY updated_at DESC",
+        (learner_id,),
+    ).fetchall()
+    con.close()
+    return [dict(r) for r in rows]
+
+
+def run_consolidation(learner_id, db_path=DB_PATH):
+    """Sleep-phase consolidation: score → filter → replay → prune.
+    Returns { distilled_count, replayed_count, pruned_count, subjects }."""
+    _ensure_memory_tables(db_path)
+    con = sqlite3.connect(db_path)
+    con.row_factory = sqlite3.Row
+    all_eps = [dict(r) for r in con.execute(
+        "SELECT * FROM episodes WHERE learner_id=? AND replayed=0 "
+        "ORDER BY salience DESC, timestamp ASC", (learner_id,),
+    ).fetchall()]
+    con.close()
+
+    high_value, ephemeral_ids = [], []
+    for ep in all_eps:
+        if ep["superseded"] == 1 or ep["salience"] < _PRUNE_CEILING:
+            ephemeral_ids.append(ep["episode_id"])
+        elif ep["salience"] >= _REPLAY_THRESHOLD:
+            high_value.append(ep)
+
+    subject_map = {}
+    for ep in high_value:
+        s = ep["subject"]
+        if s not in subject_map or ep["timestamp"] > subject_map[s]["timestamp"]:
+            subject_map[s] = ep
+
+    now = datetime.now(timezone.utc).isoformat()
+    con = sqlite3.connect(db_path)
+    for subj, ep in subject_map.items():
+        conf = ("high" if ep["episode_type"] == "correction" or ep["confidence"] == "high"
+                else ("low" if ep["salience"] < 0.35 or ep["confidence"] == "low"
+                      else "medium"))
+        con.execute(
+            """INSERT INTO distilled_memory
+               (learner_id, subject, content, source_ids, confidence,
+                consolidated_at, updated_at)
+               VALUES (?,?,?,?,?,?,?)
+               ON CONFLICT(learner_id, subject) DO UPDATE SET
+                   content=excluded.content, source_ids=excluded.source_ids,
+                   confidence=excluded.confidence, updated_at=excluded.updated_at""",
+            (learner_id, subj, ep["content"],
+             json.dumps([ep["episode_id"]]), conf, now, now),
+        )
+    done_ids = [ep["episode_id"] for ep in high_value] + ephemeral_ids
+    if done_ids:
+        ph = ",".join("?" * len(done_ids))
+        con.execute(f"UPDATE episodes SET replayed=1 WHERE episode_id IN ({ph})", done_ids)
+    con.commit()
+    con.close()
+    return {
+        "distilled_count": len(subject_map),
+        "replayed_count":  len([ep for ep in high_value]),
+        "pruned_count":    len(ephemeral_ids),
+        "subjects":        list(subject_map.keys()),
+    }

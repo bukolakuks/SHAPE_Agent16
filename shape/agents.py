@@ -12,7 +12,8 @@ import urllib.request
 from datetime import datetime
 
 from .policy import reward_for, select_strategy, update_q
-from .store import (CONTRIBUTION_FIELDS, LESSONS, MEMBER_NAMES, get_lesson)
+from .store import (CONTRIBUTION_FIELDS, LESSONS, MEMBER_NAMES, get_lesson,
+                    log_episode, get_distilled_memory, run_consolidation)
 from .tools import retrieve_lesson_tool, run_code_tool
 
 LLM_MODEL = "gpt-4o-mini"
@@ -105,7 +106,8 @@ def route_intent(text):
 
 
 def orchestrate(learner_id, message, lesson_id="L1", code=None, hints_used=0,
-                q_table=None, rng=None):
+                q_table=None, rng=None,
+                session_id="default", turn_number=0, db_path="shape.db"):
     """The 8-step reasoning cycle, in code:
     1 receive/validate, 2 retrieve context, 3 plan, 4 select agent+tool,
     5 execute, 6 evaluate, 7 update memory/policy, 8 explain.
@@ -119,6 +121,10 @@ def orchestrate(learner_id, message, lesson_id="L1", code=None, hints_used=0,
     log.append("1. Received and validated learner input.")
     # 2. Retrieve context.
     lesson = get_lesson(lesson_id)
+    # Inject prior distilled memory as context (up to 3 subjects).
+    _prior = get_distilled_memory(learner_id, db_path=db_path)
+    _memory_ctx = "\n".join(
+        f"[{m['subject']}]: {m['content']}" for m in _prior[:3]) if _prior else ""
     log.append(f"2. Retrieved context: lesson {lesson['id']} ({lesson['title']}), learner {learner_id}.")
     # 3. Plan.
     role = route_intent(message)
@@ -164,8 +170,24 @@ def orchestrate(learner_id, message, lesson_id="L1", code=None, hints_used=0,
         log.append(f"7. Updated policy: {policy_note}")
     else:
         log.append("7. No policy update (no code result in this message).")
+    # Log this turn as an episode (always — Q-table update is separate).
+    _ep_type = "correction" if (tool_result and not tool_result.get("passed", True)) else "skill"
+    log_episode(
+        session_id=session_id,
+        learner_id=learner_id,
+        turn_number=turn_number,
+        episode_type=_ep_type,
+        subject=lesson["title"],
+        content=message[:600],
+        confidence="high" if (tool_result and tool_result.get("passed")) else "medium",
+        db_path=db_path,
+    )
+    log.append(f"7b. Logged episode: type={_ep_type!r}, subject={lesson['title']!r}.")
     # 8. Explain.
-    response, mode = agent_reply(role, detail, context=f"Lesson {lesson['id']}: {lesson['title']}")
+    _ctx = f"Lesson {lesson['id']}: {lesson['title']}"
+    if _memory_ctx:
+        _ctx += f"\n{_memory_ctx}"
+    response, mode = agent_reply(role, detail, context=_ctx)
     log.append(f"8. Explained the outcome to the learner (via {role} Agent, {mode}).")
     return {"agent": role, "decision": f"Routed to {role} Agent. {policy_note}",
             "tool_calls": tool_calls, "response": response,

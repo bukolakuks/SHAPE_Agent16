@@ -1,20 +1,21 @@
-# SHAPE Agent 16 — Interactive Learning Companion
+# SHAPE — Interactive Learning Companion
 
-**Course:** ITAI2376 — Artificial Intelligence  
-**Section:** 14562  
-**Institution:** Houston Community College  
-**Project Option:** Option 4 — Interactive Learning Companion  
+**Course:** ITAI2376 — Artificial Intelligence
+**Section:** 14562
+**Institution:** Houston Community College
+**Project Option:** Option 4 — Interactive Learning Companion
+**Engine:** SHAPE Core · **Extension:** Agent 16
 
 ---
 
 ## Team Members
 
-| Name | Role |
+| Full Name | Role |
 |---|---|
 | **Michael Rivas** | Integration, Project Coordination, System Architecture |
-| **Cherluk** | Learning Design and Instructional Experience |
-| **Olu** | Agent Behavior, Interaction Engineering, Tool Integration |
-| **Taki** | Evaluation, Testing, and Learning Analytics |
+| **Cherluk Sumdin** | Learning Design and Instructional Experience |
+| **Olubukola Kukoyi** | Agent Behavior, Interaction Engineering, Tool Integration |
+| **Taki Eddine Boubekri** | Evaluation, Testing, and Learning Analytics |
 
 ---
 
@@ -43,22 +44,16 @@ non-coding team members through a Gradio web interface, and applies reinforcemen
 
 ```
 SHAPE_Agent16/
-├── src/
-│   ├── shape_agent_core.py       ← 8-step orchestrator + sub-agent personas
-│   ├── shape_db_handler.py       ← SQLite layer (shape.db)
-│   ├── shape_tools.py            ← Tool 1 (code runner) + Tool 2 (retrieval)
-│   ├── shape_safety.py           ← Input validation + safety filters
-│   ├── shape_rl_policy.py        ← ε-greedy contextual bandit policy
-│   ├── shape_gradio_ui.py        ← Gradio web interface
-│   └── shape_main.py             ← Entry point (UI / CLI / seed / policy)
-├── data/
-│   └── shape.db                  ← SQLite database (auto-created on first run)
-├── tests/
-│   └── (test files go here)
-├── docs/
-│   └── FN_Proposal_MichaelRivas_Group_ITAI2376_14562.md
-├── curriculum/
-│   └── (export CSVs of curriculum go here)
+├── shape/
+│   ├── agents.py      ← 8-step orchestrator + four sub-agent personas
+│   ├── store.py       ← SQLite layer (shape.db) + episodic memory functions
+│   ├── tools.py       ← Tool 1 (Python runner) + Tool 2 (lesson retrieval)
+│   ├── safety.py      ← Input validation, AST check, injection detection
+│   ├── policy.py      ← ε-greedy contextual bandit (Q-value RL policy)
+│   └── ui.py          ← Gradio interface (learner tabs + dev panel)
+├── shape_launch.py    ← Entry point — run this to start the app
+├── tests/             ← 75 unit tests (no API key required)
+├── docs/              ← Proposal PDF and architecture docs
 ├── requirements.txt
 └── README.md
 ```
@@ -70,126 +65,73 @@ SHAPE_Agent16/
 ### Prerequisites
 
 - Python 3.10 or newer
-- A **free** Groq API key — sign up at **https://console.groq.com** (no credit card required, takes ~1 minute)
+- An **OpenAI API key** — optional. Without one the app runs fully on local fallback templates and labels them clearly.
 
 ---
 
-### Option A — One-command setup (Kali / Debian / Ubuntu)
+### Local setup (Linux / macOS / Kali)
 
 ```bash
-git clone https://github.com/<your-org>/SHAPE_Agent16.git
+git clone https://github.com/mrivassnj-svg/SHAPE_Agent16.git
 cd SHAPE_Agent16
-bash setup.sh      # creates .venv, installs deps, asks for your key, seeds DB
-bash run.sh        # launches the Gradio UI at http://localhost:7860
-```
-
----
-
-### Option B — Manual setup (any OS)
-
-#### 1. Clone the repository
-
-```bash
-git clone https://github.com/<your-org>/SHAPE_Agent16.git
-cd SHAPE_Agent16
-```
-
-#### 2. Create a virtual environment
-
-> ⚠️ On Kali/Debian you **must** use a venv — system-wide `pip install` is blocked by PEP 668.
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate        # Linux / macOS
-.venv\Scripts\activate           # Windows
-```
-
-#### 3. Install dependencies
-
-```bash
 pip install -r requirements.txt
-```
-
-#### 4. Get a free Groq API key
-
-1. Go to **https://console.groq.com**
-2. Sign up (Google / GitHub / email — no credit card)
-3. Click **API Keys → Create API Key**
-4. Copy the key (starts with `gsk_...`)
-
-#### 5. Set the key
-
-```bash
-export GROQ_API_KEY="gsk_..."    # Linux / macOS (add to ~/.zshrc to make permanent)
-```
-
-Or create a `.env` file in the project root (never commit this file):
-
-```
-GROQ_API_KEY=gsk_...
-SHAPE_MODEL=llama-3.3-70b-versatile
-```
-
-#### 6. Seed the database with starter lessons
-
-```bash
-python src/shape_main.py --seed
-```
-
-#### 7. Launch the web UI
-
-```bash
-python src/shape_main.py
-# Open http://localhost:7860 in your browser
-```
-
-#### 8. (Alternative) CLI mode — useful for Google Colab terminals
-
-```bash
-python src/shape_main.py --cli
+python shape_launch.py
+# Opens at http://localhost:8502 (or next free port)
 ```
 
 ---
 
-## Google Colab Quick Start
+### With an OpenAI API key (enables LLM responses)
+
+```bash
+export OPENAI_API_KEY="sk-..."      # add to ~/.zshrc to make permanent
+python shape_launch.py
+```
+
+The app reads the key from the environment. Never paste it into source code.
+
+---
+
+### Google Colab Quick Start
 
 ```python
 # Cell 1 — install
-!pip install groq gradio python-dotenv
+!pip install gradio matplotlib pandas
 
 # Cell 2 — clone repo
-!git clone https://github.com/<your-org>/SHAPE_Agent16.git
+!git clone https://github.com/mrivassnj-svg/SHAPE_Agent16.git
 %cd SHAPE_Agent16
 
-# Cell 3 — set key and run
+# Cell 3 — set key via Colab Secrets (optional)
 import os
-os.environ["GROQ_API_KEY"] = "gsk_..."   # paste your free Groq key here
+from google.colab import userdata
+os.environ["OPENAI_API_KEY"] = userdata.get("OPENAI_API_KEY")
 
-!python src/shape_main.py --seed          # seed lessons
-!python src/shape_main.py                 # launches UI — follow the public URL printed
+# Cell 4 — launch (follow the public share URL printed)
+!python shape_launch.py
 ```
 
 ---
 
-## Configuration
+## Running the tests (no API key required)
 
-| Environment variable | Default | Description |
-|---|---|---|
-| `GROQ_API_KEY` | — | **Required.** Free key from https://console.groq.com |
-| `SHAPE_API_KEY` | — | Alias for `GROQ_API_KEY` |
-| `SHAPE_MODEL` | `llama-3.3-70b-versatile` | Groq model to use. `llama-3.1-8b-instant` is faster/lighter. |
+```bash
+pip install pytest
+python -m pytest tests/ -v
+# 75 tests — all should pass
+```
 
 ---
 
 ## Naming Convention Compliance
 
-All deliverables follow the required convention `TypeOfDeliverable__Group_ITAI2376_14562.FileExtension`:
+All deliverables follow the required convention `TypeOfDeliverable_NameOfStudent_Group_ITAI2376_14562.FileExtension`:
 
-| File | Deliverable type |
-|---|---|
-| `FN_Proposal_MichaelRivas_Group_ITAI2376_14562.pdf` | Project Proposal |
-| `FN_Report_MichaelRivas_Group_ITAI2376_14562.pdf` | Final Report |
-| `FN_Demo_MichaelRivas_Group_ITAI2376_14562.mp4` | Demo Video |
+| File | Deliverable type | Status |
+|---|---|---|
+| `FNProposalMichaelRivasGroup3ITAI237614562.pdf` | Project Proposal | ✓ Submitted |
+| `FN_Report_MichaelRivas_Group3_ITAI2376_14562.pdf` | Final Report | Due Dec 6 |
+| `FN_Demo_MichaelRivas_Group3_ITAI2376_14562.mp4` | Demo Video | Due Dec 6 |
 
 ---
 
