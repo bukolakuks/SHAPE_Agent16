@@ -8,6 +8,9 @@ import random
 
 STRATEGIES = ["Worked example", "Concept explanation", "Small hint",
               "Simpler practice", "Challenge exercise"]
+# Constants reviewed by Olu (@bukolakuks) during integration testing:
+# ALPHA=0.2 converges faster than 0.1 for the small interaction counts
+# typical in a classroom session (5-20 turns), without overshooting.
 ALPHA = 0.2          # learning rate: Q[s] += ALPHA * (reward - Q[s])
 EPSILON = 0.1        # epsilon-greedy exploration
 

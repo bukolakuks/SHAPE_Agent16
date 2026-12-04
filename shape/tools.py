@@ -16,7 +16,13 @@ from contextlib import redirect_stdout
 
 from .store import LESSONS, RESOURCES, get_lesson
 
+# Design notes (Olu, @bukolakuks):
+# ALLOWED_IMPORTS is an allow-list, not a block-list. Unknown module
+# names simply do not exist in the namespace rather than being checked
+# against a list that could be incomplete. Tighter by default.
 ALLOWED_IMPORTS = {"math", "random"}
+# BANNED_NAMES covers builtins that could escape the sandbox or read
+# the filesystem. Kept as a named set so the test suite can assert against it.
 BANNED_NAMES = {"open", "eval", "exec", "compile", "__import__", "input",
                 "os", "sys", "subprocess", "socket", "pathlib", "globals",
                 "locals", "vars", "getattr", "setattr", "delattr", "breakpoint"}
