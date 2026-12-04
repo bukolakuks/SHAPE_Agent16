@@ -14,6 +14,7 @@ Every question is a dict with:
   answer      – correct choice index 0-3
   explanation – shown after answer is revealed
 
+Question set design: Cherluk (@yu-cyber01)
 Group: ITAI2376_14562
 Members: Michael Rivas (github.com/mrivassnj-svg), Cherluk (github.com/yu-cyber01), Olu (github.com/bukolakuks), Taki (github.com/Anis93u)
 """

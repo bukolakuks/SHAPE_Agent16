@@ -16,6 +16,12 @@
 | **Cherluk** | [yu-cyber01](https://github.com/yu-cyber01) | Learning Design and Instructional Experience |
 | **Olu** | [bukolakuks](https://github.com/bukolakuks) | Agent Behavior, Interaction Engineering, Tool Integration |
 | **Taki** | [Anis93u](https://github.com/Anis93u) | Evaluation, Testing, and Learning Analytics |
+| Full Name | Role |
+|---|---|
+| **Michael Rivas** | Integration, Project Coordination, System Architecture |
+| **Cherluk (github.com/yu-cyber01)** | Learning Design and Instructional Experience |
+| **Olu (github.com/bukolakuks)** | Agent Behavior, Interaction Engineering, Tool Integration |
+| **Taki (github.com/Anis93u)** | Evaluation, Testing, and Learning Analytics |
 
 ---
 

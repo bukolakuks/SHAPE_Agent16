@@ -6,7 +6,12 @@ Gradio web interface for SHAPE Agent 16 — Interactive Learning Companion.
 Two tabs:
   1. Chat           – Learner interaction tab
   2. Lesson Builder – Instructor-only tab for live lesson authoring
-                      (designed for non-coding teammates: Cherluk, Olu, Taki)
+
+Lesson Builder design (Cherluk, @yu-cyber01):
+  - Title, content, and at least one keyword are required before saving
+  - Duplicate lesson_id performs an upsert (safe to re-submit)
+  - Form resets after every successful submission
+  - Level dropdown defaults to beginner so new authors don't skip it
 
 Run:
     python shape_gradio_ui.py
