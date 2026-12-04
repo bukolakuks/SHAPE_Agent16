@@ -10,12 +10,12 @@
 
 ## Team Members
 
-| Full Name | Role |
-|---|---|
-| **Michael Rivas** | Integration, Project Coordination, System Architecture |
-| **Cherluk Sumdin** | Learning Design and Instructional Experience |
-| **Olubukola Kukoyi** | Agent Behavior, Interaction Engineering, Tool Integration |
-| **Taki Eddine Boubekri** | Evaluation, Testing, and Learning Analytics |
+| Name | GitHub | Role |
+|---|---|---|
+| **Michael Rivas** | [mrivassnj-svg](https://github.com/mrivassnj-svg) | Integration, Project Coordination, System Architecture |
+| **Cherluk** | [yu-cyber01](https://github.com/yu-cyber01) | Learning Design and Instructional Experience |
+| **Olu** | [bukolakuks](https://github.com/bukolakuks) | Agent Behavior, Interaction Engineering, Tool Integration |
+| **Taki** | [Anis93u](https://github.com/Anis93u) | Evaluation, Testing, and Learning Analytics |
 
 ---
 
@@ -65,7 +65,8 @@ SHAPE_Agent16/
 ### Prerequisites
 
 - Python 3.10 or newer
-- An **OpenAI API key** — optional. Without one the app runs fully on local fallback templates and labels them clearly.
+- A **Groq API key** (free, no credit card) — optional. Without one the app runs in mock mode and labels all responses clearly.
+  Get one at: https://console.groq.com
 
 ---
 

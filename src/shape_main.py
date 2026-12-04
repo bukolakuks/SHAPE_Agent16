@@ -17,7 +17,7 @@ Usage:
     python shape_main.py --policy
 
 Group: ITAI2376_14562
-Members: Michael Rivas, Cherluk, Olu, Taki
+Members: Michael Rivas (github.com/mrivassnj-svg), Cherluk (github.com/yu-cyber01), Olu (github.com/bukolakuks), Taki (github.com/Anis93u)
 """
 
 import argparse

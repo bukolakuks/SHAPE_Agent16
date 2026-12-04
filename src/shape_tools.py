@@ -15,7 +15,7 @@ Both tools return a ToolResult dataclass so the orchestrator can branch on
 success/failure without fragile string parsing.
 
 Group: ITAI2376_14562
-Members: Michael Rivas, Cherluk, Olu, Taki
+Members: Michael Rivas (github.com/mrivassnj-svg), Cherluk (github.com/yu-cyber01), Olu (github.com/bukolakuks), Taki (github.com/Anis93u)
 """
 
 import io
