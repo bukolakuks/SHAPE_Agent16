@@ -22,7 +22,7 @@ Reward Signal
   Safety/policy violation flagged   →  -0.5
 
 Group: ITAI2376_14562
-Members: Michael Rivas, Cherluk, Olu, Taki
+Members: Michael Rivas (github.com/mrivassnj-svg), Cherluk (github.com/yu-cyber01), Olu (github.com/bukolakuks), Taki (github.com/Anis93u)
 """
 
 import random

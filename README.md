@@ -13,9 +13,9 @@
 | Full Name | Role |
 |---|---|
 | **Michael Rivas** | Integration, Project Coordination, System Architecture |
-| **Cherluk Sumdin** | Learning Design and Instructional Experience |
-| **Olubukola Kukoyi** | Agent Behavior, Interaction Engineering, Tool Integration |
-| **Taki Eddine Boubekri** | Evaluation, Testing, and Learning Analytics |
+| **Cherluk (github.com/yu-cyber01)** | Learning Design and Instructional Experience |
+| **Olu (github.com/bukolakuks)** | Agent Behavior, Interaction Engineering, Tool Integration |
+| **Taki (github.com/Anis93u)** | Evaluation, Testing, and Learning Analytics |
 
 ---
 
