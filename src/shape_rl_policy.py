@@ -30,6 +30,12 @@ from enum import Enum
 
 from shape_db_handler import get_policy_stats, update_policy_stat
 
+# ── Policy constants (Taki, @Anis93u) ───────────────────────────────────────
+# EPSILON = 0.15: 15% random exploration keeps all strategies in play long-term.
+#   Tested 0.10 (too slow to explore ANALOGY) and 0.20 (too noisy for demos).
+# DEFAULT_Q = 0.5: optimistic initialisation — every strategy looks equally
+#   promising at first, so the agent tries all of them before exploiting.
+#   This is known as 'optimism in the face of uncertainty'.
 EPSILON = 0.15          # exploration rate
 DEFAULT_Q = 0.5         # optimistic initialisation for unseen strategies
 
