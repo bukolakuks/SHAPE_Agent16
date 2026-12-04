@@ -1,12 +1,8 @@
-usr/
-__pycache__/
-*.pyc
-.venv/
+# SHAPE Agent 16
 .env
-data/shape.db
-data/*.db-wal
-data/*.db-shm
-assets/sprites/*.png
-.DS_Store
-Thumbs.db
+__pycache__/
+*.db
+*.pyc
 .ipynb_checkpoints/
+outputs/
+venv/
