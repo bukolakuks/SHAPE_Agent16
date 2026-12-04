@@ -23,9 +23,11 @@ from .agents import (agent_reply, generate_report_draft, handle_device_message,
                      llm_mode, orchestrate, team_evidence_summary)
 from .policy import (STRATEGIES, new_q_table, q_table_rows, reward_for,
                      select_strategy, update_q)
-from .store import (ASSESSMENT, CATEGORIES, CONTRIBUTION_FIELDS, LESSONS,
+from .store import (ASSESSMENT, CATEGORIES, CONTRIBUTION_FIELDS, COURSES,
+                    COURSE_CHOICES, LEVELS, LESSONS,
                     MEMBER_NAMES, PATHWAY, RESOURCES, get_attempts,
-                    get_contributions, get_lesson, init_db, load_policy,
+                    get_contributions, get_course, get_lesson,
+                    get_lessons_for_course, init_db, load_policy,
                     progress_summary, record_attempt, save_contribution,
                     save_policy)
 from .tools import retrieve_lesson_tool, run_code_tool
@@ -93,6 +95,97 @@ def _contrib_df():
     return pd.DataFrame([{k: r.get(k, "") for k in CONTRIBUTION_FIELDS} for r in rows])
 
 
+def _splash_html(mode_text: str) -> str:
+    """Build the animated in-app banner HTML.
+    Uses splash.png from assets/ if it exists, otherwise a CSS gradient."""
+    import base64, pathlib
+    splash_path = pathlib.Path(__file__).parent.parent / "assets" / "splash.png"
+    if splash_path.exists():
+        data = base64.b64encode(splash_path.read_bytes()).decode()
+        bg_style = (f"background-image: url('data:image/png;base64,{data}');"
+                    "background-size: cover; background-position: center;")
+    else:
+        bg_style = "background: linear-gradient(135deg, #0f172a 0%, #1e3a5f 60%, #2d1b69 100%);"
+
+    return f"""
+<style>
+@keyframes shape-drop {{
+  0%   {{ opacity:0; transform:translateY(-22px) scale(0.97); }}
+  65%  {{ opacity:1; transform:translateY(3px)  scale(1.01); }}
+  100% {{ opacity:1; transform:translateY(0)    scale(1);    }}
+}}
+@keyframes shape-fadein {{
+  from {{ opacity:0; }} to {{ opacity:1; }}
+}}
+#shape-banner {{
+  {bg_style}
+  border-radius: 12px;
+  padding: 32px 32px 24px;
+  margin-bottom: 10px;
+  animation: shape-drop 0.75s cubic-bezier(.22,.68,0,1.2) forwards;
+  position: relative;
+  overflow: hidden;
+}}
+#shape-banner::after {{
+  content: '';
+  position: absolute; inset: 0;
+  background: linear-gradient(to bottom,
+    rgba(0,0,0,0.0) 0%, rgba(0,0,0,0.65) 100%);
+  border-radius: 12px;
+  pointer-events: none;
+}}
+#shape-inner {{
+  position: relative; z-index: 1;
+}}
+#shape-banner h1 {{
+  font-family: -apple-system,"Segoe UI",system-ui,sans-serif;
+  font-size: 2rem; font-weight: 800;
+  letter-spacing: 0.08em; margin: 0 0 4px;
+  background: linear-gradient(90deg,#60a5fa,#a78bfa,#34d399);
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  animation: shape-fadein 0.6s ease 0.4s both;
+}}
+#shape-banner .tagline {{
+  color: #e2e8f0; font-size: 0.88rem;
+  font-family: -apple-system,"Segoe UI",system-ui,sans-serif;
+  margin: 0 0 14px;
+  animation: shape-fadein 0.6s ease 0.7s both;
+}}
+#shape-banner .pills {{
+  display:flex; flex-wrap:wrap; gap:6px;
+  animation: shape-fadein 0.6s ease 1.0s both;
+}}
+#shape-banner .pill {{
+  background: rgba(255,255,255,0.12);
+  border: 1px solid rgba(255,255,255,0.22);
+  border-radius: 20px; padding: 3px 11px;
+  font-size: 0.72rem; color: #bfdbfe;
+  font-family: -apple-system,"Segoe UI",system-ui,sans-serif;
+}}
+#shape-mode {{
+  margin-top: 12px; font-size: 0.75rem; color: #6ee7b7;
+  font-family: -apple-system,"Segoe UI",system-ui,sans-serif;
+  animation: shape-fadein 0.6s ease 1.4s both;
+}}
+</style>
+<div id="shape-banner">
+  <div id="shape-inner">
+    <h1>&#9670; SHAPE</h1>
+    <p class="tagline">Student-centered Handheld Architecture for Programming Education</p>
+    <div class="pills">
+      <span class="pill">SHAPE Core engine</span>
+      <span class="pill">Agent 16 extension</span>
+      <span class="pill">ITAI2376 / 14562</span>
+      <span class="pill">Houston Community College</span>
+      <span class="pill">Option 4 — Interactive Learning Companion</span>
+      <span class="pill">Michael Rivas · Cherluk Sumdin · Olubukola Kukoyi · Taki Eddine Boubekri</span>
+    </div>
+    <p id="shape-mode">&#9679; {mode_text}</p>
+  </div>
+</div>
+"""
+
+
 def build_demo():
     init_db(DB)
     q_table = load_policy(DB, new_q_table())
@@ -101,20 +194,16 @@ def build_demo():
 
     with gr.Blocks(title="SHAPE") as demo:
 
-        # ── Header ────────────────────────────────────────────────────────────
-        gr.Markdown("# SHAPE — Student-centered Handheld Architecture for Programming Education")
-        gr.Markdown(
-            f"**Engine:** SHAPE Core · **Extension:** Agent 16 · "
-            f"**Course:** ITAI2376, Houston Community College\n\n"
-            f"**Mode:** {mode_text}  \n"
-            "_No API key? The app uses local fallback templates and always says so._"
-        )
+        # ── Animated splash banner ────────────────────────────────────────────
+        gr.HTML(_splash_html(mode_text))
 
         # ── Shared state ──────────────────────────────────────────────────────
-        hint_state    = gr.State(0)
-        pre_state     = gr.State(None)
-        session_state = gr.State("")
-        turn_state    = gr.State(0)
+        hint_state     = gr.State(0)
+        pre_state      = gr.State(None)
+        session_state  = gr.State("")
+        turn_state     = gr.State(0)
+        level_state    = gr.State("none")   # current comprehension level id
+        course_state   = gr.State("python_basics")  # current course id
 
         # ══════════════════════════════════════════════════════════════════════
         # LEARNER TABS
@@ -123,57 +212,182 @@ def build_demo():
 
             # ── 1. Learn ──────────────────────────────────────────────────────
             with gr.Tab("1. Learn"):
+
+                # ── Step 1: Learner ID + Course picker ────────────────────────
                 with gr.Row():
                     learner_id = gr.Textbox(
                         label="Your learner ID (use a code, not your real name — e.g. learner-01)",
                         value="learner-01", scale=2)
-                    lesson_dd = gr.Dropdown(
-                        choices=_lesson_choices(), value="L1",
-                        label="Lesson", scale=1)
+                    course_dd = gr.Dropdown(
+                        choices=COURSE_CHOICES,
+                        value=COURSES[0]["id"],
+                        label="Course", scale=1)
 
-                gr.Markdown("---")
+                # ── Step 2: Probe — show one example from the course ──────────
+                with gr.Group(visible=True) as probe_group:
+                    gr.Markdown("---")
+                    gr.Markdown("### Before we start — quick check")
+                    gr.Markdown(
+                        "_Look at this example from the course. Answer honestly "
+                        "so SHAPE can pitch the material at the right level for you._")
+                    probe_code  = gr.Code(label="Example", language="python",
+                                          lines=3, interactive=False)
+                    probe_q     = gr.Markdown()
+                    probe_radio = gr.Radio(choices=[], label="Your answer")
+                    probe_btn   = gr.Button("Set my level →", variant="primary")
+                    probe_out   = gr.Markdown(visible=False)
 
-                with gr.Row():
-                    with gr.Column(scale=1):
-                        gr.Markdown("### Concept")
-                        concept_box = gr.Textbox(label="", lines=5, show_label=False)
-                        gr.Markdown("### Worked example")
-                        example_box = gr.Code(label="", language="python", lines=5)
-                        gr.Markdown("### Exercise")
-                        exercise_box = gr.Textbox(label="", lines=3, show_label=False)
+                # ── Step 3: Level badge (shown after probe) ───────────────────
+                level_badge = gr.Markdown(visible=False)
 
-                    with gr.Column(scale=1):
-                        gr.Markdown("### Your code")
-                        code_box = gr.Code(label="", language="python", lines=8)
-                        with gr.Row():
-                            submit_btn = gr.Button("▶ Submit code", variant="primary")
-                            hint_btn   = gr.Button("💡 Get a hint")
-                        feedback_box = gr.Textbox(label="Feedback", lines=4)
-                        hint_box     = gr.Textbox(label="Hint", lines=2)
+                # ── Step 4: Lesson material (hidden until level is set) ───────
+                with gr.Group(visible=False) as lesson_group:
+                    gr.Markdown("---")
+                    with gr.Row():
+                        lesson_dd = gr.Dropdown(
+                            choices=_lesson_choices(), value="L1",
+                            label="Lesson", scale=1)
 
-                gr.Markdown("---")
-                gr.Markdown("### Concept check")
-                check_q = gr.Textbox(label="Question", lines=2, interactive=False)
-                check_a = gr.Textbox(label="Your answer")
-                check_btn = gr.Button("Check answer")
-                check_out = gr.Textbox(label="Result", lines=2)
+                    with gr.Row():
+                        with gr.Column(scale=1):
+                            gr.Markdown("### Concept")
+                            concept_box  = gr.Textbox(label="", lines=7, show_label=False)
+                            gr.Markdown("### Worked example")
+                            example_box  = gr.Code(label="", language="python", lines=8)
+                            gr.Markdown("### Exercise")
+                            exercise_box = gr.Textbox(label="", lines=4, show_label=False)
+                            tweak_box    = gr.Textbox(
+                                label="🔧 Tweak challenge", lines=2,
+                                interactive=False, visible=False)
 
-                # ── callbacks ─────────────────────────────────────────────────
+                        with gr.Column(scale=1):
+                            gr.Markdown("### Your code")
+                            code_box = gr.Code(label="", language="python", lines=10)
+                            with gr.Row():
+                                submit_btn = gr.Button("▶ Submit code", variant="primary")
+                                hint_btn   = gr.Button("💡 Get a hint")
+                            feedback_box = gr.Textbox(label="Feedback", lines=5)
+                            hint_box     = gr.Textbox(label="Hint", lines=2)
+
+                    gr.Markdown("---")
+                    gr.Markdown("### Concept check")
+                    check_q   = gr.Textbox(label="Question", lines=2, interactive=False)
+                    check_a   = gr.Textbox(label="Your answer")
+                    check_btn = gr.Button("Check answer")
+                    check_out = gr.Textbox(label="Result", lines=2)
+
+                # ── Callbacks ─────────────────────────────────────────────────
+
+                def _level_label(level_id):
+                    for lv in LEVELS:
+                        if lv["id"] == level_id:
+                            return lv["label"]
+                    return level_id
+
+                def on_course_change(cid):
+                    """When course changes: reload probe, hide lesson material."""
+                    course = get_course(cid)
+                    choices = course["probe_options"]
+                    q_md = f"**{course['probe_question']}**"
+                    return (
+                        course["probe_example"],  # probe_code
+                        q_md,                     # probe_q
+                        gr.update(choices=choices, value=None),  # probe_radio
+                        gr.update(visible=False),  # probe_out
+                        gr.update(visible=False),  # level_badge
+                        gr.update(visible=False),  # lesson_group
+                        "none",                    # level_state
+                        cid,                       # course_state
+                    )
+
+                course_dd.change(
+                    on_course_change, inputs=[course_dd],
+                    outputs=[probe_code, probe_q, probe_radio,
+                             probe_out, level_badge, lesson_group,
+                             level_state, course_state])
+
+                def on_probe(answer, cid):
+                    """Score the probe answer, map to a level, reveal lesson material."""
+                    course  = get_course(cid)
+                    correct = (answer == course["probe_answer"])
+
+                    # Map probe answer → starting level
+                    if answer == "I'm not sure":
+                        level_id = "none"
+                    elif correct:
+                        level_id = "familiar"
+                    else:
+                        level_id = "some"
+
+                    lv = next(l for l in LEVELS if l["id"] == level_id)
+
+                    result_md = (
+                        f"{'✓ Correct!' if correct else '✗ Not quite — but that is fine.'}\n\n"
+                        f"**Starting level set to: {lv['label']}**\n\n"
+                        f"_{lv['description']}_\n\n"
+                        "You can change your level at any time using the dropdown below."
+                    )
+                    badge_md = (
+                        f"**Course:** {course['title']} &nbsp;·&nbsp; "
+                        f"**Level:** {lv['label']}"
+                    )
+
+                    # Build lesson choices filtered for this course
+                    course_lessons = get_lessons_for_course(cid)
+                    lesson_choices = [(l["title"], l["id"]) for l in course_lessons]
+                    first_lid = course_lessons[0]["id"] if course_lessons else "L1"
+                    first     = get_lesson(first_lid)
+
+                    tweak = first.get("tweak", "")
+                    return (
+                        gr.update(value=result_md, visible=True),   # probe_out
+                        gr.update(value=badge_md, visible=True),    # level_badge
+                        gr.update(visible=True,                     # lesson_group
+                                  elem_id="lesson-group"),
+                        gr.update(choices=lesson_choices,           # lesson_dd
+                                  value=first_lid),
+                        first["concept"],    # concept_box
+                        first["example"],    # example_box
+                        first["exercise"],   # exercise_box
+                        gr.update(value=tweak, visible=bool(tweak)),  # tweak_box
+                        first["concept_check_q"],  # check_q
+                        "", "", 0,           # feedback, hint, hint_state
+                        level_id,            # level_state
+                    )
+
+                probe_btn.click(
+                    on_probe,
+                    inputs=[probe_radio, course_state],
+                    outputs=[probe_out, level_badge, lesson_group,
+                             lesson_dd, concept_box, example_box,
+                             exercise_box, tweak_box, check_q,
+                             feedback_box, hint_box, hint_state,
+                             level_state])
+
                 def on_lesson(lid):
                     lesson = get_lesson(lid)
-                    return (lesson["concept"], lesson["example"], lesson["exercise"],
-                            lesson["concept_check_q"], "", "", 0)
+                    tweak = lesson.get("tweak", "")
+                    return (
+                        lesson["concept"], lesson["example"], lesson["exercise"],
+                        gr.update(value=tweak, visible=bool(tweak)),
+                        lesson["concept_check_q"], "", "", 0,
+                    )
 
                 lesson_dd.change(on_lesson, inputs=[lesson_dd],
                                  outputs=[concept_box, example_box, exercise_box,
-                                          check_q, feedback_box, hint_box, hint_state])
+                                          tweak_box, check_q,
+                                          feedback_box, hint_box, hint_state])
 
-                def on_submit(learner, lid, code, hints, sess, turn):
+                def on_submit(learner, lid, code, hints, sess, turn, level_id):
                     if not sess:
                         sess = uuid.uuid4().hex
                     turn = int(turn or 0) + 1
+                    # Pass level as extra context to the orchestrator
+                    lv_label = _level_label(level_id)
                     result = orchestrate(
-                        learner, "check my code", lesson_id=lid,
+                        learner,
+                        f"[level:{lv_label}] check my code",
+                        lesson_id=lid,
                         code=code, hints_used=int(hints or 0), q_table=q_table,
                         session_id=sess, turn_number=turn, db_path=DB)
                     tr = result.get("tool_result")
@@ -187,7 +401,8 @@ def build_demo():
                         f"{'✓ Correct!' if passed else '✗ Not yet correct.'}\n"
                         f"Output:   {tr['stdout'].strip()!r}\n"
                         f"Expected: {tr['expected']!r}\n"
-                        f"Reward: {reward:+.0f} · Agent: {result['agent']}\n\n"
+                        f"Reward: {reward:+.0f} · Agent: {result['agent']} · "
+                        f"Level: {lv_label}\n\n"
                         f"{result['response']}"
                     )
                     return text, 0, sess, turn
@@ -195,7 +410,7 @@ def build_demo():
                 submit_btn.click(
                     on_submit,
                     inputs=[learner_id, lesson_dd, code_box, hint_state,
-                            session_state, turn_state],
+                            session_state, turn_state, level_state],
                     outputs=[feedback_box, hint_state, session_state, turn_state])
 
                 def on_hint(lid, hints):
@@ -244,41 +459,292 @@ def build_demo():
             # ── 3. Assessment ─────────────────────────────────────────────────
             with gr.Tab("3. Assessment"):
                 gr.Markdown(
-                    "### Pre / post assessment\n"
-                    "Take the pre-test before you start, then the post-test after finishing "
-                    "all lessons. The same 5 questions are used both times so the change is "
-                    "measurable. A score change is **not** proof of learning on its own.")
+                    "### Pre / post assessment\n\n"
+                    "**Step 1** — Take the pre-test *before* you start any lessons.  \n"
+                    "**Step 2** — Work through the Learn tab.  \n"
+                    "**Step 3** — Return here for the post-test.  \n"
+                    "**Step 4** — Generate your personalised exercise notebook.  \n\n"
+                    "_A score change is not proof of learning on its own — "
+                    "the notebook gives you targeted practice to close the gaps._")
+
+                # ── Questions ─────────────────────────────────────────────────
                 assess_inputs = []
                 for i, item in enumerate(ASSESSMENT):
                     assess_inputs.append(
                         gr.Radio(choices=item["options"],
                                  label=f"Q{i+1}. {item['q']}"))
+
                 with gr.Row():
-                    pre_btn  = gr.Button("Score pre-test")
-                    post_btn = gr.Button("Score post-test")
-                assess_out = gr.Textbox(label="Result", lines=3)
+                    pre_btn  = gr.Button("Score pre-test",  variant="secondary")
+                    post_btn = gr.Button("Score post-test", variant="primary")
+
+                assess_out  = gr.Textbox(label="Score result", lines=3)
+
+                # ── Notebook generation (shown after post-test) ───────────────
+                with gr.Group(visible=False) as nb_group:
+                    gr.Markdown("---")
+                    gr.Markdown(
+                        "### 📓 Your personalised exercise notebook\n\n"
+                        "SHAPE has analysed your assessment and attempt history.  \n"
+                        "Click **Generate** to build a Jupyter notebook targeted at your gaps.  \n"
+                        "The notebook works offline — open it in JupyterLab, VS Code, or Colab.")
+                    with gr.Row():
+                        nb_learner_box = gr.Textbox(label="Learner ID", scale=1,
+                                                    interactive=True)
+                        nb_level_box   = gr.Textbox(label="Level", scale=1,
+                                                    interactive=False)
+                    nb_gen_btn  = gr.Button("Generate my exercise notebook ✨",
+                                            variant="primary")
+                    nb_status   = gr.Markdown(visible=False)
+                    nb_download = gr.File(label="Download notebook (.ipynb)",
+                                         visible=False)
+
+                # State that carries answers through to notebook gen
+                post_answers_state = gr.State([])
+                post_score_state   = gr.State(None)
+
+                # ── Callbacks ─────────────────────────────────────────────────
 
                 def on_pre(*answers):
                     score = sum(1 for a, item in zip(answers, ASSESSMENT)
                                 if a == item["answer"])
-                    return (f"Pre-test: {score}/5 correct. "
-                            "Take the post-test after finishing the lessons."), score
+                    result_md = (
+                        f"**Pre-test: {score}/5 correct.**  \n"
+                        "Return here after finishing the lessons to take the post-test."
+                    )
+                    return result_md, score
 
                 def on_post(*args):
                     *answers, pre = args
                     score = sum(1 for a, item in zip(answers, ASSESSMENT)
                                 if a == item["answer"])
                     if pre is None:
-                        return (f"Post-test: {score}/5 correct. "
-                                "No pre-test score recorded in this session."), None
-                    change = score - int(pre)
-                    return (f"Post-test: {score}/5 · Pre-test: {pre}/5 · "
-                            f"Change: {change:+d}"), pre
+                        result_md = (
+                            f"**Post-test: {score}/5 correct.**  \n"
+                            "_No pre-test score was recorded in this session — "
+                            "run the pre-test first next time for a comparison._"
+                        )
+                    else:
+                        change     = score - int(pre)
+                        sign       = "+" if change >= 0 else ""
+                        bar_filled = "█" * score
+                        bar_empty  = "░" * (5 - score)
+                        result_md  = (
+                            f"**Post-test: {score}/5**  [{bar_filled}{bar_empty}]  \n"
+                            f"Pre-test: {pre}/5 · Change: **{sign}{change}**  \n\n"
+                        )
+                        if change > 0:
+                            result_md += "✓ Score improved — great work."
+                        elif change == 0:
+                            result_md += "Score unchanged — the notebook will target your gaps."
+                        else:
+                            result_md += "Score dipped — happens. The notebook will help."
 
-                pre_btn.click(on_pre, inputs=assess_inputs,
+                    return (
+                        result_md,          # assess_out
+                        pre,                # pre_state (unchanged)
+                        list(answers),      # post_answers_state
+                        score,              # post_score_state
+                        gr.update(visible=True),   # nb_group
+                    )
+
+                def on_generate(learner, level_id, pre_sc, post_sc, answers_list):
+                    from .notebook_gen import build_notebook
+                    from .store import LEVELS
+                    lv_label = next(
+                        (lv["label"] for lv in LEVELS if lv["id"] == level_id),
+                        "Somewhat familiar")
+                    try:
+                        path = build_notebook(
+                            learner_id  = learner,
+                            db_path     = DB,
+                            pre_score   = pre_sc,
+                            post_score  = post_sc,
+                            answers     = answers_list or [],
+                            level_label = lv_label,
+                            output_dir  = ".",
+                        )
+                        status = (
+                            f"✓ Notebook generated: `{path}`  \n"
+                            f"Open in JupyterLab, VS Code, or upload to Google Colab."
+                        )
+                        return (
+                            gr.update(value=status, visible=True),
+                            gr.update(value=path,   visible=True),
+                        )
+                    except Exception as e:
+                        return (
+                            gr.update(value=f"⚠ Error: {e}", visible=True),
+                            gr.update(visible=False),
+                        )
+
+                pre_btn.click(on_pre,
+                              inputs=assess_inputs,
                               outputs=[assess_out, pre_state])
-                post_btn.click(on_post, inputs=assess_inputs + [pre_state],
-                               outputs=[assess_out, pre_state])
+
+                post_btn.click(on_post,
+                               inputs=assess_inputs + [pre_state],
+                               outputs=[assess_out, pre_state,
+                                        post_answers_state, post_score_state,
+                                        nb_group])
+
+                # Sync learner ID and level into the notebook section
+                learner_id.change(lambda v: v,
+                                  inputs=[learner_id],
+                                  outputs=[nb_learner_box])
+
+                nb_gen_btn.click(
+                    on_generate,
+                    inputs=[nb_learner_box, level_state,
+                            pre_state, post_score_state,
+                            post_answers_state],
+                    outputs=[nb_status, nb_download])
+
+                # Keep level badge in nb_level_box in sync
+                level_state.change(
+                    lambda lid: next(
+                        (lv["label"] for lv in LEVELS if lv["id"] == lid),
+                        lid),
+                    inputs=[level_state],
+                    outputs=[nb_level_box])
+
+            # ── 4. Bootcamp ───────────────────────────────────────────────────
+            with gr.Tab("4. Bootcamp 🥾"):
+                gr.Markdown(
+                    "### Covert syntax training\n\n"
+                    "You are NOT writing code here — you are playing scenarios.\n"
+                    "Each scenario tricks you into typing valid Python by framing "
+                    "it as a real-world situation.\n\n"
+                    "_Pick a topic that felt hard, read the story, type your answer, "
+                    "and collect the memory hook that makes the syntax stick._")
+
+                with gr.Row():
+                    bc_concept_dd = gr.Dropdown(
+                        choices=[], label="Topic", scale=1)
+                    bc_scenario_idx = gr.State(0)
+                    bc_scenarios_state = gr.State([])
+
+                bc_story_box   = gr.Markdown(visible=False)
+                bc_hint_md     = gr.Markdown(visible=False)
+                bc_answer_box  = gr.Code(
+                    label="Your answer (type naturally — no pressure)",
+                    language="python", lines=6)
+                with gr.Row():
+                    bc_submit_btn = gr.Button("Send it ▶", variant="primary")
+                    bc_next_btn   = gr.Button("Next scenario →", visible=False)
+                bc_feedback_md = gr.Markdown(visible=False)
+
+                # ── Bootcamp callbacks ────────────────────────────────────────
+
+                def _bc_load_concepts():
+                    from .bootcamp import BOOTCAMP_CONCEPTS
+                    return gr.update(choices=BOOTCAMP_CONCEPTS,
+                                     value=BOOTCAMP_CONCEPTS[0] if BOOTCAMP_CONCEPTS else None)
+
+                def on_bc_concept(concept):
+                    from .bootcamp import get_scenarios_for_concept
+                    scenarios = get_scenarios_for_concept(concept)
+                    if not scenarios:
+                        return (gr.update(visible=False),  # story
+                                gr.update(visible=False),  # hint
+                                [], 0)
+                    s = scenarios[0]
+                    story_md = (
+                        f"## 🎭 {s['title']}\n\n"
+                        f"**Topic:** {s['concept']}\n\n"
+                        f"---\n\n{s['story']}"
+                    )
+                    return (
+                        gr.update(value=story_md, visible=True),   # story
+                        gr.update(visible=False),                   # hint (hidden until submit)
+                        scenarios, 0,                               # state
+                    )
+
+                bc_concept_dd.change(
+                    on_bc_concept,
+                    inputs=[bc_concept_dd],
+                    outputs=[bc_story_box, bc_hint_md,
+                             bc_scenarios_state, bc_scenario_idx])
+
+                def on_bc_submit(answer, scenarios, idx):
+                    from .bootcamp import evaluate_answer
+                    if not scenarios:
+                        return (gr.update(value="Pick a topic first.", visible=True),
+                                gr.update(visible=False),
+                                gr.update(visible=False),
+                                scenarios, idx)
+                    scenario = scenarios[int(idx)]
+                    result   = evaluate_answer(scenario, answer or "")
+
+                    if result.passed:
+                        fb = (
+                            f"### ✅ Nailed it!\n\n"
+                            f"{result.celebration}\n\n"
+                            f"**What just happened:**  {result.reveal}\n\n"
+                            f"---\n"
+                            f"*{result.hint}*"
+                        )
+                        show_next = int(idx) + 1 < len(scenarios)
+                        return (
+                            gr.update(value=fb, visible=True),    # feedback
+                            gr.update(value=result.hint,
+                                      visible=True),              # hint badge
+                            gr.update(visible=show_next),         # next btn
+                            scenarios, idx,
+                        )
+                    else:
+                        # Failed — show hint, leave scenario open
+                        err   = result.error or "Output didn't match."
+                        got   = f"`{result.stdout}`" if result.stdout else "_(nothing)_"
+                        want  = f"`{scenario.get('expected', '?')}`"
+                        fb = (
+                            f"### 🔄 Not quite yet\n\n"
+                            f"**Got:** {got}  \n"
+                            f"**Expected:** {want}  \n\n"
+                            f"{err if result.error else ''}\n\n"
+                            f"---\n\n{result.hint}"
+                        )
+                        return (
+                            gr.update(value=fb, visible=True),
+                            gr.update(value=result.hint, visible=True),
+                            gr.update(visible=False),
+                            scenarios, idx,
+                        )
+
+                bc_submit_btn.click(
+                    on_bc_submit,
+                    inputs=[bc_answer_box, bc_scenarios_state, bc_scenario_idx],
+                    outputs=[bc_feedback_md, bc_hint_md, bc_next_btn,
+                             bc_scenarios_state, bc_scenario_idx])
+
+                def on_bc_next(scenarios, idx):
+                    next_idx = int(idx) + 1
+                    if next_idx >= len(scenarios):
+                        return (gr.update(visible=False),
+                                gr.update(visible=False),
+                                gr.update(visible=False),
+                                "", scenarios, next_idx)
+                    s = scenarios[next_idx]
+                    story_md = (
+                        f"## 🎭 {s['title']}\n\n"
+                        f"**Topic:** {s['concept']}\n\n"
+                        f"---\n\n{s['story']}"
+                    )
+                    return (
+                        gr.update(value=story_md, visible=True),   # story
+                        gr.update(visible=False),                   # feedback hidden
+                        gr.update(visible=False),                   # next hidden
+                        "",                                         # clear answer
+                        scenarios, next_idx,
+                    )
+
+                bc_next_btn.click(
+                    on_bc_next,
+                    inputs=[bc_scenarios_state, bc_scenario_idx],
+                    outputs=[bc_story_box, bc_feedback_md, bc_next_btn,
+                             bc_answer_box, bc_scenarios_state, bc_scenario_idx])
+
+                # Pre-load concept list on demo load (handled via demo.load below)
 
         # ══════════════════════════════════════════════════════════════════════
         # DEV / INSTRUCTOR PANEL  (collapsed by default)
@@ -500,11 +966,20 @@ def build_demo():
 
                     hw_btn.click(on_hw, inputs=[hw_msg], outputs=[hw_out])
 
-        # ── Pre-fill Lesson 1 on load ──────────────────────────────────────────
+        # ── Pre-fill the probe + bootcamp concept list on load ────────────────
+        def _initial_load():
+            from .bootcamp import BOOTCAMP_CONCEPTS
+            course = COURSES[0]
+            return (
+                course["probe_example"],
+                f"**{course['probe_question']}**",
+                gr.update(choices=course["probe_options"], value=None),
+                gr.update(choices=BOOTCAMP_CONCEPTS,
+                          value=BOOTCAMP_CONCEPTS[0] if BOOTCAMP_CONCEPTS else None),
+            )
+
         demo.load(
-            lambda: (LESSONS[0]["concept"], LESSONS[0]["example"],
-                     LESSONS[0]["exercise"], LESSONS[0]["concept_check_q"]),
-            inputs=[],
-            outputs=[concept_box, example_box, exercise_box, check_q])
+            _initial_load, inputs=[],
+            outputs=[probe_code, probe_q, probe_radio, bc_concept_dd])
 
     return demo

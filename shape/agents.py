@@ -16,48 +16,79 @@ from .store import (CONTRIBUTION_FIELDS, LESSONS, MEMBER_NAMES, get_lesson,
                     log_episode, get_distilled_memory, run_consolidation)
 from .tools import retrieve_lesson_tool, run_code_tool
 
-LLM_MODEL = "gpt-4o-mini"
-LLM_TIMEOUT = 20
+# Default model — overridden below when a Groq key is detected
+_OPENAI_URL  = "https://api.openai.com/v1/chat/completions"
+_GROQ_URL    = "https://api.groq.com/openai/v1/chat/completions"
+_OPENAI_MODEL = "gpt-4o-mini"
+_GROQ_MODEL   = "llama-3.3-70b-versatile"
+LLM_TIMEOUT  = 20
 
 
 def get_api_key():
-    """API key from Colab secrets first, then the environment. Never from
-    notebook source code, and never printed or logged."""
+    """Priority order (never printed or logged):
+    1. SHAPE_API_KEY (set by the startup prompt)
+    2. GROQ_API_KEY
+    3. OPENAI_API_KEY
+    4. Colab secret OPENAI_API_KEY
+    Returns (key, source, endpoint_url, model_name).
+    """
+    # SHAPE_API_KEY / GROQ_API_KEY — Groq endpoint
+    for var in ("SHAPE_API_KEY", "GROQ_API_KEY"):
+        key = os.environ.get(var, "").strip()
+        if key and key.startswith("gsk_"):
+            return key, var, _GROQ_URL, _GROQ_MODEL
+
+    # OPENAI_API_KEY — OpenAI endpoint
+    key = os.environ.get("OPENAI_API_KEY", "").strip()
+    if key:
+        return key, "OPENAI_API_KEY", _OPENAI_URL, _OPENAI_MODEL
+
+    # SHAPE_API_KEY without gsk_ prefix — treat as OpenAI-compatible
+    key = os.environ.get("SHAPE_API_KEY", "").strip()
+    if key:
+        return key, "SHAPE_API_KEY", _OPENAI_URL, _OPENAI_MODEL
+
+    # Colab secrets fallback
     try:
         from google.colab import userdata  # type: ignore
-        key = userdata.get("OPENAI_API_KEY")
+        key = (userdata.get("GROQ_API_KEY") or
+               userdata.get("SHAPE_API_KEY") or
+               userdata.get("OPENAI_API_KEY") or "").strip()
         if key:
-            return key, "Colab secret OPENAI_API_KEY"
+            url   = _GROQ_URL   if key.startswith("gsk_") else _OPENAI_URL
+            model = _GROQ_MODEL if key.startswith("gsk_") else _OPENAI_MODEL
+            return key, "Colab secret", url, model
     except Exception:
         pass
-    key = os.environ.get("OPENAI_API_KEY", "")
-    if key:
-        return key, "environment variable OPENAI_API_KEY"
-    return "", ""
+
+    return "", "", _OPENAI_URL, _OPENAI_MODEL
 
 
 def llm_mode():
-    key, source = get_api_key()
+    key, source, url, model = get_api_key()
     if key:
-        return f"LLM active (OpenAI {LLM_MODEL}, key from {source})", True
-    return "Local fallback — no API key found. Responses are local templates, NOT an LLM.", False
+        provider = "Groq" if "groq" in url else "OpenAI"
+        return f"LLM active ({provider} / {model}, key from {source})", True
+    return "Local fallback — no API key. Responses are templates, NOT an LLM.", False
 
 
 def call_llm(system_prompt, user_prompt, api_key=None):
-    """Plain urllib call to OpenAI chat completions. Any failure -> None
-    (caller must use the local fallback). Returns the reply text or None."""
-    key = api_key or get_api_key()[0]
+    """Call the configured LLM endpoint (Groq or OpenAI).
+    Returns the reply text, or None on any failure (caller uses local fallback)."""
+    key, _, url, model = get_api_key()
+    key = api_key or key
     if not key:
         return None
     payload = json.dumps({
-        "model": LLM_MODEL,
+        "model": model,
         "messages": [{"role": "system", "content": system_prompt},
                      {"role": "user", "content": user_prompt}],
         "temperature": 0.3, "max_tokens": 400,
     }).encode("utf-8")
     req = urllib.request.Request(
-        "https://api.openai.com/v1/chat/completions", data=payload,
-        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+        url, data=payload,
+        headers={"Authorization": f"Bearer {key}",
+                 "Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=LLM_TIMEOUT) as resp:
             data = json.loads(resp.read().decode("utf-8"))
